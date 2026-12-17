@@ -1,12 +1,20 @@
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import psycopg
 import pytest
 from fastapi import HTTPException
+from test_graph import issue
 from test_intake import records
 
 from app.core.config import cfg
+from app.main import app
 from app.memory import service
 from app.memory.hindsight.client import Hindsight
 from app.repositories.db import session
-from app.security.auth import LOCAL_SUBJECT
+from app.security.auth import LOCAL_SUBJECT, identity
+from app.workflows.graphs import triage
 
 
 def test_scope_and_delete(api, db, monkeypatch):
@@ -18,7 +26,7 @@ def test_scope_and_delete(api, db, monkeypatch):
     row = conn.execute("select * from feedback where id=%s", (f["id"],)).fetchone()
     with session(LOCAL_SUBJECT) as (writer, _):
         doc = service.stage(writer, row, "feedback", row["id"], "slow dashboard", {})
-    assert service.sync(LOCAL_SUBJECT, row["client_id"])["saved"] == 1
+    assert service.sync(LOCAL_SUBJECT, row["client_id"], manual=True)["saved"] == 1
     assert (
         service.recall(conn, row["client_id"], row["project_id"], "dashboard")[0][0]["source_id"]
         == row["id"]
@@ -40,6 +48,42 @@ def test_disabled(api, db):
     api.patch("/api/v1/clients/" + ids["client_id"] + "/memory/settings", json={"enabled": False})
     with pytest.raises(HTTPException):
         service.recall(conn, ids["client_id"], ids["project_id"], "test")
+
+
+@pytest.mark.parametrize("status", ["pending", "local"])
+def test_legacy_delete_before_resync(api, db, monkeypatch, status):
+    conn, _ = db
+    ids = records(api)
+    report = api.post(
+        "/api/v1/feedback", json={**ids, "confirmed": True, "original_content": "Use email."}
+    ).json()
+    row = conn.execute("select * from feedback where id=%s", (report["id"],)).fetchone()
+    migration = (
+        Path(__file__).resolve().parents[2]
+        / "database/migrations/20261217123500_legacy_memory_deletion.sql"
+    )
+    with conn.transaction(force_rollback=True):
+        old = service.stage(conn, row, "feedback", row["id"], "Use email.", {})
+        conn.execute("update memories set status=%s where id=%s", (status, old["id"]))
+        conn.execute(migration.read_text(encoding="utf8"))
+
+        monkeypatch.setattr(cfg, "hindsight_api_key", "")
+        with pytest.raises(RuntimeError, match="Hindsight key missing"):
+            service.forget(conn, row["client_id"], old["id"])
+        saved = conn.execute("select * from memories where id=%s", (old["id"],)).fetchone()
+        assert saved["status"] == status and saved["may_be_remote"]
+
+        # A new local note still needs no provider, even after the upgrade.
+        new = service.stage(conn, row, "preference", row["id"], "Use email.", {})
+        service.forget(conn, row["client_id"], new["id"])
+        removed = []
+        monkeypatch.setattr(cfg, "hindsight_api_key", "unit")
+        monkeypatch.setattr(Hindsight, "remove", lambda self, mid: removed.append(mid))
+        service.forget(conn, row["client_id"], old["id"])
+        assert removed == [old["id"]]
+        assert not conn.execute(
+            "select 1 from memories where client_id=%s", (row["client_id"],)
+        ).fetchone()
 
 
 def test_interrupted_send_keeps_remote_deletion_obligation(api, monkeypatch):
@@ -72,12 +116,68 @@ def test_interrupted_send_keeps_remote_deletion_obligation(api, monkeypatch):
     monkeypatch.setattr(Hindsight, "retain", deliver)
     monkeypatch.setattr(Hindsight, "remove", lambda self, doc: remote.remove(str(doc)))
     with pytest.raises(Interrupted):
-        service.sync(LOCAL_SUBJECT, cid)
+        service.sync(LOCAL_SUBJECT, cid, manual=True)
     row = api.get(base).json()["documents"][0]
     assert remote == {mid} and row["status"] == "pending" and row["may_be_remote"]
     monkeypatch.setattr(cfg, "memory_provider", "local")
     api.delete(base + "/" + mid).raise_for_status()
     assert not remote
+
+
+def test_sync_requires_one_explicit_source():
+    for options in (
+        {},
+        {"run_id": uuid4(), "manual": True},
+        {"run_id": uuid4(), "resolution_id": uuid4()},
+    ):
+        with pytest.raises(ValueError, match="exactly one"):
+            service.sync(LOCAL_SUBJECT, uuid4(), **options)
+
+
+@pytest.mark.parametrize("compare", [False, True])
+def test_member_run_leaves_shared_and_other_feedback_for_admin_sync(api, monkeypatch, compare):
+    ids = records(api)
+    base = f"/api/v1/clients/{ids['client_id']}/memory"
+    member = uuid4()
+    with psycopg.connect(os.environ["MIGRATION_DATABASE_URL"]) as db:
+        db.execute(
+            """insert into clientloop.users(organization_id,auth_user_id,name,email,role)
+               values(%s,%s,'Member','member@example.test','member')""",
+            (api.get("/api/v1/me").json()["organization_id"], member),
+        )
+
+    def report(text):
+        return api.post(
+            "/api/v1/feedback", json={**ids, "confirmed": True, "original_content": text}
+        ).json()["id"]
+
+    other, current = report("Late invoices"), report("Slow dashboard")
+    with session(LOCAL_SUBJECT) as (db, _):
+        earlier = db.execute("select * from feedback where id=%s", (other,)).fetchone()
+        row = db.execute("select * from feedback where id=%s", (current,)).fetchone()
+        service.stage(db, earlier, "feedback", earlier["id"], "Late invoices", {})
+        service.stage(db, row, "shared", uuid4(), "Check query plans.", {"reviewed": True})
+
+    sent = []
+    monkeypatch.setattr(cfg, "memory_provider", "hindsight")
+    monkeypatch.setattr(cfg, "hindsight_api_key", "unit")
+    monkeypatch.setattr(Hindsight, "retain", lambda self, m: sent.append(str(m["id"])))
+    monkeypatch.setattr(triage, "extract", lambda _: ([issue], 20))
+    with monkeypatch.context() as auth:
+        auth.setitem(app.dependency_overrides, identity, lambda: member)
+        assert api.post(base + "/sync").status_code == 403
+        job = api.post(f"/api/v1/feedback/{current}/process", json={"compare": compare}).json()
+        assert api.get("/api/v1/agent-runs/" + job["id"]).json()["execution_status"] == "complete"
+
+    docs = api.get(base).json()["documents"]
+    own = next(d for d in docs if d["feedback_id"] == current and d["category"] == "feedback")
+    assert sent == [own["id"]]
+    staged = [d for d in docs if d["id"] != own["id"]]
+    assert len(staged) == 2 and all(
+        d["status"] == "pending" and not d["may_be_remote"] for d in staged
+    )
+    assert api.post(base + "/sync").json()["saved"] == 2
+    assert set(sent[1:]) == {d["id"] for d in staged}
 
 
 def test_disabling_after_preparation_skips_delivery(api, monkeypatch):
@@ -87,28 +187,24 @@ def test_disabling_after_preparation_skips_delivery(api, monkeypatch):
     f = api.post(
         "/api/v1/feedback", json={**ids, "confirmed": True, "original_content": "Use email."}
     ).json()
-    api.post(
-        base + "/notes",
-        json={
-            "feedback_id": f["id"],
-            "category": "preference",
-            "content": "Use email.",
-            "reviewed": True,
-        },
-    ).raise_for_status()
+    rid = uuid4()
+    with session(LOCAL_SUBJECT) as (db, _):
+        row = db.execute("select * from feedback where id=%s", (f["id"],)).fetchone()
+        service.stage(db, row, "resolution", rid, "Verified email fix.", {})
     monkeypatch.setattr(cfg, "memory_provider", "hindsight")
     original = service.pending
 
-    def disable_before_delivery(db, actor, cid, status, run_id, manual, ids=None):
+    def disable_before_delivery(db, actor, cid, status, run_id, resolution_id, manual, ids=None):
         if ids:
             api.patch(base + "/settings", json={"enabled": False}).raise_for_status()
-        return original(db, actor, cid, status, run_id, manual, ids)
+        return original(db, actor, cid, status, run_id, resolution_id, manual, ids)
 
     monkeypatch.setattr(service, "pending", disable_before_delivery)
     monkeypatch.setattr(
         Hindsight, "retain", lambda *_: pytest.fail("Inactive policy sent a document")
     )
-    assert service.sync(LOCAL_SUBJECT, cid) == {"provider": "hindsight", "saved": 0, "failed": 0}
+    result = service.sync(LOCAL_SUBJECT, cid, resolution_id=rid)
+    assert result == {"provider": "hindsight", "saved": 0, "failed": 0}
     assert api.get(base).json()["documents"][0]["status"] == "pending"
 
 

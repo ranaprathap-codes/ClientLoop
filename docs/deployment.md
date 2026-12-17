@@ -2,7 +2,7 @@
 
 ## Supabase
 
-1. For an upgrade, stop old API workers and run the [legacy publication check](github-integration.md#upgrading-early-development-builds) before changing the schema. Apply database/migrations in order once to a dedicated project. For a project with clientloop_core already applied, check the migration history and apply the outstanding publication and memory_history files before starting the API. Keep clientloop private and check row policies. Never use the migration role to run the API.
+1. For an upgrade, stop old API workers and run the [legacy publication check](github-integration.md#upgrading-early-development-builds) before changing the schema. Apply outstanding files in database/migrations once in order, through 20261217123500_legacy_memory_deletion.sql, before starting the API. Check access to the original Hindsight project before deleting any [pre-upgrade memory](memory-architecture.md#sync-and-deletion). Keep clientloop private and check row policies. Never use the migration role to run the API.
 2. Provision a random password for clientloop_app through a trusted administrator connection. In Connect choose the session pooler for IPv4. Replace the default postgres username prefix with clientloop_app, retain the project suffix, URL-encode the password and use TLS. See [Supabase connections](https://supabase.com/docs/guides/database/connecting-to-postgres).
 3. Register a GitHub OAuth app using the callback shown under Supabase Authentication → Sign In / Providers → GitHub. Save the client ID and secret in Supabase only. Enable the provider. Set Site URL and the exact frontend redirect. See [GitHub authentication](https://supabase.com/docs/guides/auth/social-sign-in/auth-github).
 4. After the first sign-in an administrator provisions membership for the verified Auth user UUID. Use an existing organization when joining a team. For a new workspace the following template requires operator-supplied values.
@@ -42,4 +42,8 @@ Use apps/web as root, Vite, npm ci, npm run build and dist. Set VITE_API_URL to 
 
 ## Verification and rollback
 
-Check /health and /api/v1/config, sign in, verify membership, navigate to a nested route, test memory, then sign out. Do not expose local mode publicly. Keep the previous deploy available. Roll back application code separately from database changes and preserve the audit trail. This document is setup guidance, not a claim of a live public deployment.
+Check /health and /api/v1/config, sign in, verify membership, navigate to a nested route, test memory, then sign out. Do not expose local mode publicly.
+
+For a frontend rollback, keep the current API if compatible. For an API rollback, stop traffic and workers first. Preserve the upgraded ledger, migration history and audit records. An earlier API can send staged notes during analysis, comparison or verification without an admin choosing **Sync pending**. The deletion flag cannot prevent that transfer.
+
+Only start a replacement API that enforces the [delivery rules](memory-architecture.md#sync-and-deletion) and passes the [rollback checks](testing.md#api-rollback-checks). If no compatible build is available, keep the API offline until the fix is backported or a corrected build is ready. Never run old and new workers together.

@@ -8,6 +8,8 @@ A Supabase user requires a matching users.auth_user_id provisioned by a trusted 
 
 Migration 20261217044600 adds a per-attempt ID, GitHub author ID and start time to tickets. It leaves existing linked GitHub issues intact. Apply all migrations in order before starting the new API.
 
-Migration 20261217045100 adds entered_at for manual commitments and may_be_remote for memory documents. The backfill uses recorded manual creation events and marks previously retained or failed deliveries. Pre-upgrade rows already relabelled local or pending cannot prove past delivery. Reconcile those with the provider before deletion if the database previously switched providers. The demo had ten retained rows and no ambiguous rows.
+Migration 20261217045100 adds entered_at for manual commitments and may_be_remote for memory documents. The backfill uses recorded manual creation events and marks previously retained or failed deliveries.
+
+Migration 20261217123500 marks every remaining pre-upgrade document as possibly remote. An early worker could stop after Hindsight accepted a document while PostgreSQL still showed it as pending. A later edit or provider change could also obscure delivery. The migration preserves content, status and the default of false for new rows. It sends no data to Hindsight.
 
 Record replacement fixes using the database clock after locking the ticket. Both the confirmation check and the ticket view use the same resolution ordering.

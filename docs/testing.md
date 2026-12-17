@@ -27,13 +27,27 @@ The Backend workflow also runs a Docker Compose smoke test on a fresh GitHub run
 
 ## Current test set
 
-Run the commands above on a disposable database. The release rehearsal passed 42 backend tests, three Vitest tests and six Chrome scenarios. Browser coverage includes saving an exact client requirement, syncing and retrieving it, clearing stale results, a failed refresh after a successful edit, a mobile comparison with source navigation and a simulated GitHub PKCE round trip that restores a saved comparison. The test checks the fixed callback URL, drops query and fragment data and verifies a later visit to Overview stays there. A separate local rehearsal with real GitHub and Supabase confirmed sign-in, sign-out, a protected link prompting for sign-in, return to the exact comparison and the local password fallback. Check hosted consent and membership again against the destination environment. The authorization tests use simulated identity responses. CI also runs the decision fixtures and a Docker Compose health check.
+The legacy deletion test replays the upgrade SQL inside a rolled-back transaction. For both pending and local records it checks that missing Hindsight credentials leave the ledger intact, a retry removes the original document before resync, and a new local note can still be deleted offline.
+
+The delivery tests run both analysis and comparison as a workspace member. A simulated Hindsight client receives only the current report. An unrelated report and a shared lesson stay pending without a delivery flag until an administrator syncs. Separate tests cover verification while a lesson is staged, a reviewed quote during reanalysis and disabled memory between selection and delivery.
+
+Run the commands above on a disposable database. The memory fixes passed 47 backend tests, three Vitest tests and six Chrome scenarios. Browser coverage includes saving an exact client requirement, syncing and retrieving it, clearing stale results, a failed refresh after a successful edit, a mobile comparison with source navigation and a simulated GitHub PKCE round trip that restores a saved comparison. The test checks the fixed callback URL, drops query and fragment data and verifies a later visit to Overview stays there. A separate local rehearsal with real GitHub and Supabase confirmed sign-in, sign-out, a protected link prompting for sign-in, return to the exact comparison and the local password fallback. Check hosted consent and membership again against the destination environment. The authorization tests use simulated identity responses. CI also runs the decision fixtures and a Docker Compose health check.
 
 The dashboard uses one GET /workspace request. A contract test counts one simulated Supabase identity check, verifies ticket summaries omit bodies and checks workspace isolation and missing membership. The Chrome scenario checks the initial request count. On the local eight-report database, five warm reads had a median of 11.4 ms and returned 15,173 bytes, compared with 27.3 ms and 24,496 bytes for the previous nine parallel calls. The comparison checked all shared fields. Production latency is unmeasured.
 
-A separate local FastAPI TestClient rehearsal used hosted mode with the existing Supabase database and its restricted TLS connection. The health check and public configuration passed. All 18 application tables had row-level policies. Unauthenticated requests for workspace data, profile, feedback and tickets returned 401. The local password route returned 404 in hosted mode. No hosted service was started. The subsequent real GitHub consent test used the local workspace. The hosted rehearsal used the core schema. Apply the two follow-up migrations before the hosting developer checks membership and redirects.
+A separate local FastAPI TestClient rehearsal used hosted mode with the existing Supabase database and its restricted TLS connection. The health check and public configuration passed. All 18 application tables had row-level policies. Unauthenticated requests for workspace data, profile, feedback and tickets returned 401. The local password route returned 404 in hosted mode. No hosted service was started. The subsequent real GitHub consent test used the local workspace. The hosted rehearsal used the core schema. Apply [all outstanding migrations](deployment.md#supabase) before the hosting developer checks membership and redirects.
 
 In a live Hindsight follow-up, “Who fixed slow order totals and how?” returned eight current ledger records including two verified resolutions. Filtering reflection to world and experience facts produced an advisory answer backed by five facts from two documents. The provider may return different results on later calls. A separate contract test checks that untracked sources suppress the answer.
+
+## API rollback checks
+
+Use a disposable database with all current migrations. Keep this release's tests and migration files while testing the candidate's backend/app. From backend, run the following command.
+
+~~~powershell
+python -m pytest -q -k "member_run or verify_before_reuse or verbatim_categories_and_review or legacy_delete_before_resync"
+~~~
+
+Require all six cases to pass. A rehearsal with the previous API (`7eb32ff`) failed four delivery cases even with the upgraded database. The scoped API passed all six. The two deletion cases also passed with the previous API, so testing deletion alone would have missed the rollback risk.
 
 ## Review regression checks
 

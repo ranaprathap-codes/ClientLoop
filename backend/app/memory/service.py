@@ -69,9 +69,13 @@ def stage_promise(db, feedback, promise, metadata):
     return stage(db, feedback, "promise", promise["id"], text, metadata, promise["entered_at"])
 
 
-def pending(db, actor, cid, status, run_id, manual, ids=None):
+def pending(db, actor, cid, status, run_id, resolution_id, manual, ids=None):
+    feedback_id = None
     if run_id is not None:
-        lock_active_run(db, run_id)
+        run = lock_active_run(db, run_id)
+        if run["actor_id"] != actor.id or not run["memory_mode"]:
+            raise HTTPException(403, "This analysis cannot deliver memory.")
+        feedback_id = run["feedback_id"]
     elif actor.role != "admin":
         raise HTTPException(403, "Workspace admin required.")
     config = settings(db, cid, writing=True)
@@ -79,22 +83,29 @@ def pending(db, actor, cid, status, run_id, manual, ids=None):
         if manual:
             raise HTTPException(409, "Memory disabled for this client.")
         return config, []
+    # Apply the same scope before reserving a batch and again before delivery.
     docs = db.execute(
         """select * from memories where client_id=%s and status<>%s and status<>'retained'
         and created_at > now()-make_interval(days=>%s)
+        and (%s or (category='resolution' and source_id=%s)
+             or (feedback_id=%s and category in ('feedback','preference','requirement','decision','promise')
+                 and not (metadata @> '{"reviewed":true}')))
         and (%s::uuid[] is null or (id=any(%s::uuid[]) and may_be_remote))
         order by occurred_at,id limit 10 for update skip locked""",
-        (cid, status, config["retention_days"], ids, ids),
+        (cid, status, config["retention_days"], manual, resolution_id, feedback_id, ids, ids),
     ).fetchall()
     return config, docs
 
 
-def sync(subject, cid, *, run_id=None, manual=False):
+def sync(subject, cid, *, run_id=None, resolution_id=None, manual=False):
+    """Only an explicit manual sync can select the entire client backlog."""
+    if sum((run_id is not None, resolution_id is not None, manual)) != 1:
+        raise ValueError("Choose exactly one delivery source.")
     status = "retained" if cfg.memory_provider == "hindsight" else "local"
     ids = None
     if status == "retained":
         with session(subject) as (db, a):
-            _, docs = pending(db, a, cid, status, run_id, manual)
+            _, docs = pending(db, a, cid, status, run_id, resolution_id, manual)
             ids = [d["id"] for d in docs]
             if ids:
                 db.execute(
@@ -102,7 +113,7 @@ def sync(subject, cid, *, run_id=None, manual=False):
                 )
     # The marker survives a crash. Re-check policy, scope and existence before sending.
     with session(subject) as (db, a):
-        config, docs = pending(db, a, cid, status, run_id, manual, ids)
+        config, docs = pending(db, a, cid, status, run_id, resolution_id, manual, ids)
         if manual:
             audit(db, a, "synced", "client", cid)
         return deliver(db, config, docs, status)

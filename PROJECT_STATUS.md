@@ -2,6 +2,8 @@
 
 ## Current handoff
 
+Before restarting workers on an older database, apply all outstanding migrations through 20261217123500. See [deletion of pre-upgrade records](docs/memory-architecture.md#sync-and-deletion).
+
 The local workspace uses PostgreSQL, Groq, Hindsight and one GitHub sandbox. GitHub sign-in is supported through Supabase, with a password fallback for local demos. Hosted mode requires explicit workspace membership. The Supabase database is provisioned separately. No frontend or API has been deployed. Follow [the walkthrough](docs/user-guide.md), [test report](docs/testing.md) and [release checklist](docs/deployment.md).
 
 The local acceptance run covers two real GitHub issues, one real assignment and later use of both verified synthetic fixes. The team still needs to choose licensing terms. Provider cleanup is manual. Production-scale jobs and broad accuracy studies remain outside the verified demo. For a file-by-file change list use `git diff --name-status 1e60b91...HEAD`. Use `git log --first-parent --oneline` to inspect the branch merges.
@@ -55,3 +57,9 @@ Baseline 1e60b91. Track work on develop. The teammate's main branch is the upstr
 * Durable delivery • Committed remote delivery markers before provider calls, staged verified fixes under a policy lock and prevented recovered workers from making stale writes. Added crash, policy and stale-worker regressions. Ruff and 42 Python tests passed on disposable PostgreSQL. No schema changes.
 
 * Review controls • Bound the internal, public and private audiences, rechecked the reservation under lock before dispatch, added an upgrade procedure for legacy tickets and kept the verified publisher lookup mandatory. Fixed route recovery, stale refresh responses, saved draft text and failed approval messages. Local verification passed 42 Python tests, Ruff, 11 rule cases, 3 Vitest tests, 6 Chrome scenarios including live Groq and the production build. A rolled-back database rehearsal verified legacy marker recovery. No new GitHub issue, database migration or deployment.
+
+* `fix/legacy-memory-deletion` • Migration 20261217123500 protects pending and local records that early workers may already have sent to Hindsight. A disposable PostgreSQL upgrade preserved five pending and two local records. Rerunning the migrator left a new local record unflagged. Ruff, 44 backend tests and 11 rule cases passed. The deletion tests used a simulated provider. No live migration or deployment.
+
+* `fix/scoped-memory-delivery` • Analysis and comparison deliver only eligible documents for their feedback. Verification delivers its own fix. Reviewed notes wait for admin Sync. Ruff, 47 backend tests, 11 rule cases, three Vitest tests, the web build and six Chrome scenarios passed locally. Provider calls were simulated. No deployment.
+
+* PR #2 rollback follow-up • Documented how to keep staged notes private during an API rollback. On the upgraded disposable database, API `7eb32ff` failed four of the six [rollback checks](docs/testing.md#api-rollback-checks). The scoped API passed all six. No live services changed.

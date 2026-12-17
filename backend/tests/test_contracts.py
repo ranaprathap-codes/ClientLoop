@@ -137,8 +137,8 @@ def test_retention_retry_and_provenance(api, db, monkeypatch):
             raise httpx.ReadTimeout("test fixture")
 
     monkeypatch.setattr(Hindsight, "retain", send)
-    assert service.sync(LOCAL_SUBJECT, row["client_id"])["failed"] == 1
-    assert service.sync(LOCAL_SUBJECT, row["client_id"])["saved"] == 1
+    assert service.sync(LOCAL_SUBJECT, row["client_id"], manual=True)["failed"] == 1
+    assert service.sync(LOCAL_SUBJECT, row["client_id"], manual=True)["saved"] == 1
     assert ids_sent == [doc["id"], doc["id"]]
     monkeypatch.setattr(
         Hindsight, "query", lambda *args: ([{"document_id": str(uuid4())}], "unsupported answer")

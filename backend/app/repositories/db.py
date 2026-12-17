@@ -50,12 +50,14 @@ def one(db, query, *args):
 
 def lock_active_run(db, run_id):
     # Recovery and the old worker must never both own a write to the same run.
-    if not db.execute(
-        """select id from agent_runs where id=%s
+    run = db.execute(
+        """select feedback_id,actor_id,memory_mode from agent_runs where id=%s
         and execution_status in ('queued','running') for update""",
         (run_id,),
-    ).fetchone():
+    ).fetchone()
+    if not run:
         raise HTTPException(409, "This analysis is no longer active.")
+    return run
 
 
 def audit(db, actor, action, entity, record_id):

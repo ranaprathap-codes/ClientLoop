@@ -42,6 +42,7 @@ def test_verbatim_categories_and_review(api, monkeypatch):
     assert (
         saved["metadata"] == {"reviewed": True} and saved["content"] == "Orders must load quickly."
     )
+    assert saved["status"] == "pending"
     other = records(api)
     assert (
         api.post("/api/v1/clients/" + other["client_id"] + "/memory/notes", json=edit).status_code

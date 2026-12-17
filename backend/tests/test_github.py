@@ -163,17 +163,25 @@ def test_verify_before_reuse(api, monkeypatch):
         )
     newer = {"id": str(replacement["id"])}
     assert api.get("/api/v1/tickets/" + tid).json()["resolutions"][0]["id"] == newer["id"]
+    base = "/api/v1/clients/" + ids["client_id"] + "/memory"
+    lesson = {
+        "feedback_id": api.get("/api/v1/tickets/" + tid).json()["feedback_id"],
+        "category": "shared",
+        "resolution_id": info["id"],
+        "reviewed": True,
+        "content": "Inspect indexes before tuning queries.",
+    }
+    assert api.post(base + "/notes", json=lesson).is_success
     latest = "/api/v1/resolutions/" + newer["id"]
     assert api.post(latest + "/verify", json={"verification_source": "final test"}).is_success
+    staged = next(d for d in api.get(base).json()["documents"] if d["category"] == "shared")
+    assert staged["status"] == "pending"
     assert api.post(url + "/confirm").status_code == 409
     assert api.get("/api/v1/tickets/" + tid).json()["status"] == "verified"
     assert api.post(latest + "/confirm").json()["client_confirmed"]
-    base = "/api/v1/clients/" + ids["client_id"] + "/memory"
     share = {
-        "feedback_id": api.get("/api/v1/tickets/" + tid).json()["feedback_id"],
-        "category": "shared",
+        **lesson,
         "resolution_id": newer["id"],
-        "reviewed": True,
         "content": "Check query plans before applying a dashboard index.",
     }
     assert api.post(base + "/notes", json={**share, "reviewed": False}).status_code == 409

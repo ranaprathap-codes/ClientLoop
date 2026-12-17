@@ -91,7 +91,7 @@ def verify(rid: UUID, data: Verification, subject: UUID = Depends(identity)):
         r, cid = save_verification(db, a, rid, data)
     # Verification and the staged document must commit before contacting Hindsight.
     if cid:
-        r["retention"] = sync(subject, cid)
+        r["retention"] = sync(subject, cid, resolution_id=rid)
     return r
 
 
