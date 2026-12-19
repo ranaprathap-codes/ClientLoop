@@ -70,7 +70,7 @@ def test_extraction_is_bounded_and_has_no_tools(monkeypatch):
 
 
 def test_no_secret_response(api):
-    assert set(api.get("/api/v1/config").json()) == {"mode", "url", "key"}
+    assert set(api.get("/api/v1/config").json()) == {"mode", "url", "key", "github_signup"}
     for path in ("settings", "integrations/github/status", "me"):
         result = api.get("/api/v1/" + path).json()
         assert not set(result).intersection(
@@ -247,14 +247,22 @@ def test_invalid_project_and_member_denied(api, seed):
 
 
 def test_local_github_sign_in_only_accepts_verified_provider_id(api, monkeypatch):
-    from app.security.auth import LOCAL_SUBJECT
-
     monkeypatch.setattr(cfg, "supabase_url", "https://example.test")
     monkeypatch.setattr(cfg, "supabase_publishable_key", "sb_publishable_test")
-    assert api.get("/api/v1/config").json() == {"mode": "local", "url": None, "key": None}
+    assert api.get("/api/v1/config").json() == {
+        "mode": "local",
+        "url": None,
+        "key": None,
+        "github_signup": False,
+    }
     monkeypatch.setattr(cfg, "local_github_id", "123")
     config = api.get("/api/v1/config").json()
-    assert config == {"mode": "local", "url": cfg.supabase_url, "key": cfg.supabase_publishable_key}
+    assert config == {
+        "mode": "local",
+        "url": cfg.supabase_url,
+        "key": cfg.supabase_publishable_key,
+        "github_signup": True,
+    }
     creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="session")
     subject = uuid4()
     data = {"id": str(subject), "user_metadata": {"provider_id": "123", "role": "admin"}}
@@ -270,7 +278,7 @@ def test_local_github_sign_in_only_accepts_verified_provider_id(api, monkeypatch
         assert err.value.status_code == 403
     for key in ("id", "provider_id"):
         data["identities"] = [{"provider": "github", key: "123"}]
-        assert identity(creds) == LOCAL_SUBJECT
+        assert identity(creds) == subject
     data["is_anonymous"] = True
     with pytest.raises(HTTPException) as err:
         identity(creds)
@@ -282,19 +290,11 @@ def test_local_github_sign_in_only_accepts_verified_provider_id(api, monkeypatch
 
 
 def test_workspace_uses_one_authenticated_scope(api, monkeypatch, seed):
-    from app.security.auth import LOCAL_SUBJECT
     from app.workflows.graphs import triage
 
     path = "/api/v1/workspace"
-    ids = records(api)
-    f = api.post(
-        "/api/v1/feedback", json={**ids, "confirmed": True, "original_content": "Slow dashboard"}
-    ).json()
-    monkeypatch.setattr(triage, "extract", lambda _: ([issue], 20))
-    job = api.post(f"/api/v1/feedback/{f['id']}/process", json={"memory": False}).json()
-    tid = api.get("/api/v1/agent-runs/" + job["id"]).json()["result"]["ticket_ids"][0]
     with_token = {"Authorization": "Bearer test-session"}
-    subject = LOCAL_SUBJECT
+    subject = seed
     requests = []
 
     def verified(url, **kwargs):
@@ -304,6 +304,14 @@ def test_workspace_uses_one_authenticated_scope(api, monkeypatch, seed):
     monkeypatch.setattr(cfg, "app_mode", "supabase")
     monkeypatch.setattr(cfg, "supabase_url", "https://example.test")
     monkeypatch.setattr(httpx, "get", verified)
+    ids = records(api)
+    f = api.post(
+        "/api/v1/feedback", json={**ids, "confirmed": True, "original_content": "Slow dashboard"}
+    ).json()
+    monkeypatch.setattr(triage, "extract", lambda _: ([issue], 20))
+    job = api.post(f"/api/v1/feedback/{f['id']}/process", json={"memory": False}).json()
+    tid = api.get("/api/v1/agent-runs/" + job["id"]).json()["result"]["ticket_ids"][0]
+    requests.clear()
     payload = api.get(path, headers=with_token).json()
     assert requests == ["https://example.test/auth/v1/user"]
     assert set(payload) == {
@@ -321,8 +329,9 @@ def test_workspace_uses_one_authenticated_scope(api, monkeypatch, seed):
     assert summary["client_id"] == ids["client_id"] and summary["feedback_id"] == f["id"]
     assert "body" not in summary and "issue" not in summary
     assert api.get(f"/api/v1/tickets/{tid}", headers=with_token).json()["body"]
-    subject = seed
-    other = api.get(path, headers=with_token).json()
+    with monkeypatch.context() as local:
+        local.setattr(cfg, "app_mode", "local")
+        other = api.get(path).json()
     assert not any(x["id"] == tid for x in other["tickets"])
     assert not any(x["id"] == f["id"] for x in other["feedback"])
     subject = uuid4()

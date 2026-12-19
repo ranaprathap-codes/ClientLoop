@@ -212,10 +212,16 @@ test("inspect a saved comparison and its source at mobile width", async ({
 test("GitHub PKCE returns to the requested comparison and retains local access", async ({
   page,
 }) => {
+  const workspaceRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/workspace")
+      workspaceRequests.push(request.method());
+  });
   await page.route("**/api/v1/config", (route) =>
     route.fulfill({
       json: {
         mode: "local",
+        github_signup: true,
         url: "https://clientloop.example.test",
         key: "sb_publishable_example",
       },
@@ -242,6 +248,7 @@ test("GitHub PKCE returns to the requested comparison and retains local access",
     route.fulfill({
       json: {
         me: { name: "Test" },
+        settings: { name: "Test's workspace" },
         clients: [],
         tickets: [],
         feedback: [],
@@ -283,12 +290,16 @@ test("GitHub PKCE returns to the requested comparison and retains local access",
   await page.goto("/?code=test-code");
   await expect(page).toHaveURL("http://127.0.0.1:5174/activity/fixture");
   await expect(page.getByRole("alert")).toHaveText("Temporarily unavailable");
+  expect(workspaceRequests).toEqual(["POST"]);
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Memory comparison" }),
   ).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByText("Test's workspace", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Add your first client" }).click();
+  await expect(page.getByLabel("Client name")).toBeVisible();
 });
 
 test("review shows the saved draft, internal audience and original approval error", async ({

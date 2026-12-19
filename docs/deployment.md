@@ -2,10 +2,10 @@
 
 ## Supabase
 
-1. For an upgrade, stop old API workers and run the [legacy publication check](github-integration.md#upgrading-early-development-builds) before changing the schema. Apply database/migrations in order once to a dedicated project. For a project with clientloop_core already applied, check the migration history and apply the outstanding publication and memory_history files before starting the API. Keep clientloop private and check row policies. Never use the migration role to run the API.
+1. For an upgrade, stop old API workers and run the [legacy publication check](github-integration.md#upgrading-early-development-builds) before changing the schema. Apply outstanding files in database/migrations once in order, through 20261219161520_github_workspaces.sql, before starting the API. Keep clientloop private and check row policies. Never use the migration role to run the API.
 2. Provision a random password for clientloop_app through a trusted administrator connection. In Connect choose the session pooler for IPv4. Replace the default postgres username prefix with clientloop_app, retain the project suffix, URL-encode the password and use TLS. See [Supabase connections](https://supabase.com/docs/guides/database/connecting-to-postgres).
 3. Register a GitHub OAuth app using the callback shown under Supabase Authentication → Sign In / Providers → GitHub. Save the client ID and secret in Supabase only. Enable the provider. Set Site URL and the exact frontend redirect. See [GitHub authentication](https://supabase.com/docs/guides/auth/social-sign-in/auth-github).
-4. After the first sign-in an administrator provisions membership for the verified Auth user UUID. Use an existing organization when joining a team. For a new workspace the following template requires operator-supplied values.
+4. Choose the [signup policy](security.md#github-workspaces). For self-service, set `GITHUB_WORKSPACE_SIGNUP=true` on the backend and skip manual provisioning. The default requires an administrator to provision membership for the verified Auth UUID. For existing teams assign the membership before enabling self-service. The following template creates a new team with operator-supplied values.
 
 ~~~sql
 with org as (
@@ -15,7 +15,7 @@ insert into clientloop.users (organization_id,auth_user_id,name,email,role)
 select org.id, '<verified auth user UUID>'::uuid, '<name>', '<email>', 'admin' from org;
 ~~~
 
-A session without membership receives 403. Never trust profile metadata for access. Keep synthetic seeds local.
+With signup off, a session without membership receives 403. Never trust profile metadata for access. Keep synthetic seeds local.
 
 For a local OAuth rehearsal use [the optional local setup](security.md) with the loopback URL. Before launch, replace that Site URL with the team's HTTPS origin, review allowed redirects and remove local redirects from production. Do not set LOCAL_GITHUB_ID or LOCAL_PASSWORD on hosted services. The GitHub provider credential and issue-writing credential serve separate purposes.
 

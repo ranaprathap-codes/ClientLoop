@@ -1,7 +1,10 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.v1.endpoints import github, intake, memory, outcomes, runs, settings
-from app.security.auth import work_scope
+from app.core.config import cfg
+from app.repositories.db import session
+from app.schemas.intake import Form
+from app.security.auth import authenticated, work_scope
 
 router = APIRouter()
 router.include_router(intake.router)
@@ -27,3 +30,13 @@ def workspace_data(state=work_scope):
         "promises": outcomes.promises(state),
         "agent-runs": runs.runs(state),
     }
+
+
+@router.post("/workspace")
+def open_workspace(payload: Form, user=Depends(authenticated)):
+    """Open an existing membership or create a private workspace at GitHub sign-in."""
+    subject, profile = user
+    if not cfg.signup_enabled or not profile:
+        raise HTTPException(403, "Workspace signup requires an eligible GitHub account.")
+    with session(subject, signup=profile) as state:
+        return workspace_data(state)

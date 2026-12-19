@@ -47,6 +47,7 @@ def api(seed):
 def providers(monkeypatch):
     monkeypatch.setattr(cfg, "memory_provider", "local")
     monkeypatch.setattr(cfg, "local_github_id", "")
+    monkeypatch.setattr(cfg, "github_workspace_signup", False)
     monkeypatch.setattr(cfg, "groq_api_key", "")
     monkeypatch.setattr(cfg, "github_use_cli", False)
     monkeypatch.setattr(cfg, "github_token", "")

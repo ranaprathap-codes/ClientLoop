@@ -54,6 +54,8 @@ export async function start() {
     return {
       mode: cfg.mode,
       github: true,
+      githubSignup: cfg.github_signup,
+      openWorkspace: cfg.github_signup && !localToken && !!data.session && !failed,
       authenticated: Boolean(localToken || data.session),
       // Keep the provider callback fixed. Only restore a tab-local workspace path.
       returnPath:
@@ -92,6 +94,6 @@ export async function logout() {
     location.replace("/");
   }
 }
-export function loadData() {
-  return api("workspace");
+export function loadData(openWorkspace = false) {
+  return api("workspace", openWorkspace ? {} : undefined);
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   api,
   start,
@@ -21,10 +21,10 @@ export default function App() {
     [revision, tick] = useState(0);
   const navigate = useNavigate();
   const latestRequest = useRef(0);
-  async function refresh() {
+  async function refresh(openWorkspace = false) {
     const request = ++latestRequest.current;
     try {
-      const d = await loadData();
+      const d = await loadData(openWorkspace);
       if (request !== latestRequest.current) return;
       setData(d);
       tick((x) => x + 1);
@@ -39,7 +39,7 @@ export default function App() {
         if (state.error) fail(state.error);
         if (state.authenticated) {
           if (state.returnPath) navigate(state.returnPath, { replace: true });
-          await refresh();
+          await refresh(state.openWorkspace);
         }
       })
       .catch((e) => fail(e.message));
@@ -72,15 +72,20 @@ export default function App() {
       setBusy(false);
     }
   }
-  if (!auth) return <Pending error={error} />;
-  if (!auth.authenticated)
+  if (!auth && !error) return <Pending />;
+  if (!auth?.authenticated)
     return (
       <main className="signin">
         <div>
           <Brand />
           <h1>Sign in</h1>
           {error && <p role="alert">{error}</p>}
-          {auth.github && (
+          {auth?.githubSignup && (
+            <p className="signin-hint">
+              GitHub opens your workspace or creates one on your first visit.
+            </p>
+          )}
+          {auth?.github && (
             <button
               disabled={busy}
               className="primary github-login"
@@ -98,7 +103,11 @@ export default function App() {
               Continue with GitHub
             </button>
           )}
-          {auth.mode === "local" && (
+          <Link to="/demo" className="btn demo-link">
+            Explore demo
+          </Link>
+          <p className="demo-caption">Read-only sample · No sign-in required</p>
+          {auth?.mode === "local" && (
             <form
               onSubmit={async (e) => {
                 e.preventDefault();

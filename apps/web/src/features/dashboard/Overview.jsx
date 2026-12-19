@@ -12,7 +12,26 @@ import { useWorkspace } from "../../hooks/workspace";
 import { InboxTable } from "../feedback/Inbox";
 import { Activities } from "../../components/Activities";
 export default function Overview() {
-  const { clients, feedback, tickets, promises, runs } = useWorkspace();
+  const { clients, feedback, tickets, promises, runs, settings } = useWorkspace();
+  const today = new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  if (!clients.length)
+    return (
+      <>
+        <Header title="Overview" sub={settings?.name} />
+        <div className="wave">
+          <h2>Welcome to ClientLoop</h2>
+          <p>Add a client and a project to start recording feedback.</p>
+          <Link className="btn" to="/clients">
+            Add your first client <ArrowRight />
+          </Link>
+        </div>
+      </>
+    );
   const latest = runs.find(
     (r) => r.experiment && r.execution_status === "complete",
   );
@@ -57,12 +76,7 @@ export default function Overview() {
     <>
       <Header
         title="Overview"
-        sub={new Date().toLocaleDateString("en-GB", {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        })}
+        sub={settings?.name ? settings.name + " · " + today : today}
       >
         <NewFeedback />
       </Header>

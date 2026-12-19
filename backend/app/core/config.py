@@ -12,6 +12,7 @@ class Config(BaseSettings):
     database_url: str
     local_password: str = ""
     local_github_id: str = ""
+    github_workspace_signup: bool = False
     allowed_origin: str = "http://127.0.0.1:5173"
     supabase_url: str = ""
     supabase_publishable_key: str = ""
@@ -26,9 +27,15 @@ class Config(BaseSettings):
     github_use_cli: bool = False
     trusted_proxy_hops: int = 0
 
+    @property
+    def signup_enabled(self) -> bool:
+        return self.github_workspace_signup or (
+            self.app_mode == "local" and bool(self.local_github_id)
+        )
+
 
 cfg = Config()
-if (cfg.app_mode == "supabase" or cfg.local_github_id) and (
+if (cfg.app_mode == "supabase" or cfg.signup_enabled) and (
     not cfg.supabase_url.startswith("https://")
     or not cfg.supabase_publishable_key.startswith("sb_publishable_")
 ):

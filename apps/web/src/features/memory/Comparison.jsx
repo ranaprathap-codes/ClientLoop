@@ -85,7 +85,7 @@ export function Compare() {
     </>
   );
 }
-function Decision({ d, docs, heading, ms }) {
+export function Decision({ d, docs, heading, ms }) {
   const r = d.recurrence,
     dev = d.developers[0];
   return (

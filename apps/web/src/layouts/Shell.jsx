@@ -21,7 +21,7 @@ import {
 import { useWorkspace } from "../hooks/workspace";
 import { initials } from "../components/common";
 import { logout } from "../services/api";
-const links = [
+const workspaceLinks = [
   ["", "Overview", House],
   ["feedback", "Feedback inbox", MessageSquare],
   ["clients", "Clients", Users],
@@ -37,29 +37,37 @@ const links = [
   ["audit", "Audit log", ScrollText],
   ["settings", "Settings", Settings],
 ];
-export function Brand() {
+const demoLinks = [
+  ["demo", "Overview", House],
+  ["demo/feedback", "Feedback inbox", MessageSquare],
+  ["demo/compare", "Compare memory", Layers],
+  ["demo/memory", "Memory explorer", Database],
+];
+export function Brand({ to = "/" }) {
   return (
-    <Link className="brand" to="/">
+    <Link className="brand" to={to}>
       <Loop size={46} strokeWidth={2.4} />
       ClientLoop
     </Link>
   );
 }
-export default function Shell({ children }) {
-  const { me } = useWorkspace();
+export default function Shell({ children, demo = false }) {
+  const me = useWorkspace()?.me;
+  const links = demo ? demoLinks : workspaceLinks;
+  const home = demo ? "/demo" : "/";
   const [show, toggle] = useState(false);
   const loc = useLocation();
   useEffect(() => {
     toggle(false);
     window.scrollTo(0, 0);
+    const path = demo ? loc.pathname.slice(1) : loc.pathname.split("/")[1];
     document.title =
-      (links.find((l) => l[0] === loc.pathname.split("/")[1])?.[1] ||
-        "Workspace") + " · ClientLoop";
-  }, [loc.pathname]);
+      (links.find((l) => l[0] === path)?.[1] || "Workspace") + " · ClientLoop";
+  }, [loc.pathname, links, demo]);
   return (
     <>
       <div className="mobileBar">
-        <Brand />
+        <Brand to={home} />
         <button onClick={() => toggle(true)} aria-label="Open navigation">
           <Menu />
         </button>
@@ -73,7 +81,7 @@ export default function Shell({ children }) {
       )}
       <aside className={show ? "shown" : ""}>
         <div className="row">
-          <Brand />
+          <Brand to={home} />
           {show && (
             <button onClick={() => toggle(false)}>
               <X />
@@ -86,20 +94,22 @@ export default function Shell({ children }) {
             const [path, label, Icon] = l;
             if (path === "audit" && me.role !== "admin") return null;
             return (
-              <NavLink key={path} end={!path} to={"/" + path}>
+              <NavLink key={path} end={demo || !path} to={"/" + path}>
                 <Icon />
                 {label}
               </NavLink>
             );
           })}
         </nav>
-        <footer>
-          <span className="avatar">{initials(me.name)}</span>
-          {me.name}
-          <button aria-label="Sign out" onClick={logout}>
-            <LogOut />
-          </button>
-        </footer>
+        {!demo && (
+          <footer>
+            <span className="avatar">{initials(me.name)}</span>
+            {me.name}
+            <button aria-label="Sign out" onClick={logout}>
+              <LogOut />
+            </button>
+          </footer>
+        )}
       </aside>
       <main>{children}</main>
     </>
